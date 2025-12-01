@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>蓝牙串口示波器 Pro</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js 依赖 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Hammer.js (手势库，拖动插件需要) -->
+    <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+    <!-- Chart.js Zoom Plugin (这里只用来做拖动) -->
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+    
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; touch-action: manipulation; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        /* 模态框动画 */
+        .modal-enter { opacity: 0; transform: scale(0.95); }
+        .modal-enter-active { opacity: 1; transform: scale(1); transition: all 0.2s; }
+        .modal-exit { opacity: 1; transform: scale(1); }
+        .modal-exit-active { opacity: 0; transform: scale(0.95); transition: all 0.2s; }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen flex flex-col text-slate-800">
+
+    <!-- 顶部导航 -->
+    <header class="bg-gradient-to-r from-blue-600 to-indigo-700 text-white p-4 shadow-lg sticky top-0 z-30">
+        <div class="max-w-5xl mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-3">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                <h1 class="text-lg md:text-xl font-bold tracking-wide">蓝牙示波器 Pro</h1>
+            </div>
+            <div id="statusBadge" class="bg-white/20 backdrop-blur-sm px-3 py-1 rounded-full text-xs font-medium flex items-center gap-2 border border-white/30">
+                <span class="w-2 h-2 rounded-full bg-gray-300" id="statusDot"></span>
+                <span id="statusText">未连接</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-1 p-3 md:p-6 w-full max-w-5xl mx-auto flex flex-col gap-5">
+
+        <!-- 核心控制面板 -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 md:p-5 fade-in">
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                <!-- 左侧设置 -->
+                <div class="w-full md:w-auto flex flex-col sm:flex-row gap-4">
+                    <div class="flex items-center gap-3 bg-slate-50 px-3 py-2 rounded-lg border border-slate-200">
+                        <span class="text-sm font-semibold text-slate-600">通道数量</span>
+                        <select id="channelSelect" class="bg-transparent text-sm font-bold text-blue-600 focus:outline-none cursor-pointer">
+                            <option value="1">1 组数据</option>
+                            <option value="2" selected>2 组数据</option>
+                            <option value="3">3 组数据</option>
+                            <option value="4">4 组数据</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 右侧操作按钮 -->
+                <div class="grid grid-cols-2 sm:flex gap-3 w-full md:w-auto">
+                    <button id="connectBtn" class="col-span-2 sm:col-span-1 bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 font-medium">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg>
+                        连接蓝牙
+                    </button>
+                    <button id="disconnectBtn" class="hidden col-span-2 sm:col-span-1 bg-red-500 hover:bg-red-600 text-white px-5 py-2.5 rounded-lg shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 font-medium">
+                        断开连接
+                    </button>
+                    <button id="simulateBtn" class="bg-white border border-indigo-200 text-indigo-600 hover:bg-indigo-50 px-5 py-2.5 rounded-lg transition-all active:scale-95 font-medium shadow-sm">
+                        模拟演示
+                    </button>
+                </div>
+            </div>
+            <div class="mt-3 text-[10px] md:text-xs text-slate-400 flex items-center justify-between">
+                <span>* 适配 BLE 模块 (UUID 0xFFE0)</span>
+                <span>* 暂停后可拖动回看历史数据</span>
+            </div>
+        </div>
+
+        <!-- 全局控制条 (暂停/清空/导出) -->
+        <div class="flex items-center justify-between gap-3 px-1 sticky top-20 z-20 bg-slate-100 py-2">
+            <div class="flex items-center gap-2">
+                <button id="pauseBtn" class="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 px-4 py-2 rounded-lg transition-all shadow-sm flex items-center gap-2" title="暂停查看历史">
+                    <svg id="iconPause" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    <svg id="iconPlay" class="w-4 h-4 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    <span id="pauseText" class="text-xs font-bold">暂停 (查看历史)</span>
+                </button>
+            </div>
+            
+            <div class="flex gap-2">
+                 <button id="clearBtn" class="text-xs bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 px-3 py-1.5 rounded-md shadow-sm transition">
+                    清空
+                </button>
+                <button id="exportBtn" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-md shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                    导出CSV
+                </button>
+            </div>
+        </div>
+
+        <!-- 动态图表容器 -->
+        <div id="chartsContainer" class="flex flex-col gap-6 w-full pb-10">
+            <!-- 图表将在这里生成 -->
+        </div>
+
+        <!-- 日志窗口 -->
+        <div class="bg-slate-800 rounded-xl p-4 shadow-inner">
+            <div class="flex justify-between items-center border-b border-slate-700 pb-2 mb-2">
+                <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">系统日志</span>
+                <span id="dataCount" class="text-xs text-emerald-400 font-mono">Total: 0</span>
+            </div>
+            <div id="logs" class="h-24 overflow-y-auto font-mono text-xs text-slate-300 space-y-1"></div>
+        </div>
+
+    </main>
+
+    <!-- 设置弹窗 (Modal) -->
+    <div id="settingsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4">
+        <!-- 遮罩 -->
+        <div class="absolute inset-0 bg-black/40 backdrop-blur-sm" onclick="closeSettings()"></div>
+        <!-- 内容卡片 -->
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm relative z-10 overflow-hidden transform transition-all scale-100">
+            <div class="bg-slate-50 px-5 py-4 border-b border-slate-100 flex justify-between items-center">
+                <h3 class="font-bold text-slate-700 flex items-center gap-2">
+                    <svg class="w-5 h-5 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                    <span id="modalTitle">通道设置</span>
+                </h3>
+                <button onclick="closeSettings()" class="text-slate-400 hover:text-slate-600"><svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>
+            </div>
+            
+            <div class="p-5 space-y-4">
+                <!-- 轴名称 -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-500 uppercase mb-1">纵坐标名称 (Name)</label>
+                    <input type="text" id="settingLabel" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="例如: 电压 (V)">
+                </div>
+
+                <!-- 范围设置 -->
+                <div>
+                    <div class="flex justify-between items-center mb-2">
+                        <label class="block text-xs font-bold text-slate-500 uppercase">纵坐标范围 (Y-Axis)</label>
+                        <div class="flex items-center gap-2">
+                            <input type="checkbox" id="settingAuto" class="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500" onchange="toggleManualInputs()">
+                            <label for="settingAuto" class="text-sm text-slate-600 cursor-pointer select-none">自动缩放</label>
+                        </div>
+                    </div>
+                    
+                    <div id="manualRangeInputs" class="grid grid-cols-2 gap-3 transition-opacity duration-200">
+                        <div>
+                            <span class="text-xs text-slate-400 mb-1 block">最小值 (Min)</span>
+                            <input type="number" id="settingMin" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="0">
+                        </div>
+                        <div>
+                            <span class="text-xs text-slate-400 mb-1 block">最大值 (Max)</span>
+                            <input type="number" id="settingMax" class="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" placeholder="100">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="p-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-3">
+                <button onclick="closeSettings()" class="px-4 py-2 text-sm font-medium text-slate-500 hover:bg-slate-200 rounded-lg transition">取消</button>
+                <button onclick="saveSettings()" class="px-6 py-2 text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-lg shadow-blue-200 transition">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. 全局配置 ---
+        const TARGET_SERVICE_UUID = 0xFFE0; 
+        const VISIBLE_POINTS = 50; 
+        const CHART_COLORS = [
+            { border: '#3b82f6', bg: 'rgba(59, 130, 246, 0.1)' }, // Blue
+            { border: '#10b981', bg: 'rgba(16, 185, 129, 0.1)' }, // Emerald
+            { border: '#f59e0b', bg: 'rgba(245, 158, 11, 0.1)' }, // Amber
+            { border: '#ef4444', bg: 'rgba(239, 68, 68, 0.1)' }   // Red
+        ];
+
+        let bluetoothDevice = null;
+        let dataCharacteristic = null;
+        let isSimulating = false;
+        let isPaused = false; 
+        let simulationInterval = null;
+        
+        let dataBuffer = "";
+        let totalDataCount = 0;
+        let allDataHistory = [];
+        let channelsCount = 2;
+        let charts = [];
+        
+        // 存储每个通道的配置 { label, auto, min, max }
+        let channelConfigs = [];
+
+        // 当前正在编辑的通道索引
+        let currentEditingIndex = -1;
+
+        // --- 2. 界面初始化 ---
+        function createChartCardHTML(index) {
+            const color = CHART_COLORS[index % CHART_COLORS.length];
+            // 获取当前配置的名称，如果没有则默认
+            const config = channelConfigs[index] || { label: `通道 ${index + 1}` };
+
+            return `
+            <div class="bg-white rounded-xl shadow-lg border border-slate-100 overflow-hidden fade-in relative group transition-all hover:shadow-xl">
+                <!-- 标题栏 -->
+                <div class="bg-slate-50/80 border-b border-slate-100 px-4 py-3 flex justify-between items-center backdrop-blur-sm">
+                    <div class="flex items-center gap-2">
+                        <div class="w-3 h-3 rounded-full" style="background-color: ${color.border}"></div>
+                        <h3 class="font-bold text-slate-700 text-sm" id="chart-title-text-${index}">${config.label}</h3>
+                    </div>
+                    <div class="flex items-center gap-1">
+                        <!-- 设置按钮 -->
+                        <button onclick="openSettings(${index})" class="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-slate-200 rounded transition" title="设置坐标轴">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                        </button>
+                        <!-- 重置按钮 -->
+                        <button onclick="resetView(${index})" class="p-1.5 text-slate-400 hover:text-green-600 hover:bg-slate-200 rounded transition" title="回到最新数据">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"></path></svg>
+                        </button>
+                    </div>
+                </div>
+                <!-- 图表区域 -->
+                <div class="p-2 md:p-4 h-64 md:h-72 w-full relative">
+                     <canvas id="canvas-${index}"></canvas>
+                </div>
+            </div>`;
+        }
+
+        function initCharts() {
+            charts.forEach(c => c.destroy());
+            charts = [];
+            const container = document.getElementById('chartsContainer');
+            container.innerHTML = ''; 
+
+            // 确保配置数组长度足够
+            while(channelConfigs.length < channelsCount) {
+                channelConfigs.push({
+                    label: `通道 ${channelConfigs.length + 1}`,
+                    auto: true,
+                    min: 0,
+                    max: 100
+                });
+            }
+
+            for (let i = 0; i < channelsCount; i++) {
+                const tempDiv = document.createElement('div');
+                tempDiv.innerHTML = createChartCardHTML(i);
+                container.appendChild(tempDiv.firstElementChild);
+
+                const ctx = document.getElementById(`canvas-${i}`).getContext('2d');
+                const color = CHART_COLORS[i % CHART_COLORS.length];
+                const config = channelConfigs[i];
+
+                const newChart = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: [],
+                        datasets: [{
+                            label: config.label,
+                            data: [],
+                            borderColor: color.border,
+                            backgroundColor: color.bg,
+                            borderWidth: 2,
+                            fill: true,
+                            tension: 0.2,
+                            pointRadius: 0,
+                            pointHoverRadius: 4
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        animation: false,
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: {
+                            legend: { display: false },
+                            zoom: {
+                                pan: { enabled: true, mode: 'x', threshold: 10 },
+                                zoom: { wheel: { enabled: false }, pinch: { enabled: false }, drag: { enabled: false }, mode: 'x' }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                display: true,
+                                grid: { display: false },
+                                ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 6 },
+                                min: 0,
+                                max: VISIBLE_POINTS
+                            },
+                            y: {
+                                display: true,
+                                grid: { color: '#f1f5f9', borderDash: [5, 5] },
+                                title: { display: true, text: config.label, color: '#94a3b8' },
+                                // 应用初始配置
+                                min: config.auto ? undefined : config.min,
+                                max: config.auto ? undefined : config.max
+                            }
+                        }
+                    }
+                });
+                charts.push(newChart);
+            }
+        }
+
+        function resetView(index) {
+            if (charts[index]) {
+                const max = totalDataCount > VISIBLE_POINTS ? totalDataCount : VISIBLE_POINTS;
+                const min = max - VISIBLE_POINTS;
+                charts[index].options.scales.x.min = min;
+                charts[index].options.scales.x.max = max;
+                charts[index].update();
+            }
+        }
+
+        // --- 3. 设置弹窗逻辑 ---
+        function openSettings(index) {
+            currentEditingIndex = index;
+            const config = channelConfigs[index];
+            
+            document.getElementById('modalTitle').innerText = `设置通道 ${index + 1}`;
+            document.getElementById('settingLabel').value = config.label;
+            document.getElementById('settingAuto').checked = config.auto;
+            document.getElementById('settingMin').value = config.min;
+            document.getElementById('settingMax').value = config.max;
+            
+            toggleManualInputs(); // 刷新输入框状态
+            
+            document.getElementById('settingsModal').classList.remove('hidden');
+        }
+
+        function closeSettings() {
+            document.getElementById('settingsModal').classList.add('hidden');
+        }
+
+        function toggleManualInputs() {
+            const isAuto = document.getElementById('settingAuto').checked;
+            const inputs = document.getElementById('manualRangeInputs');
+            if (isAuto) {
+                inputs.classList.add('opacity-50', 'pointer-events-none');
+            } else {
+                inputs.classList.remove('opacity-50', 'pointer-events-none');
+            }
+        }
+
+        function saveSettings() {
+            if (currentEditingIndex === -1) return;
+
+            // 1. 获取新配置
+            const newConfig = {
+                label: document.getElementById('settingLabel').value || `通道 ${currentEditingIndex + 1}`,
+                auto: document.getElementById('settingAuto').checked,
+                min: parseFloat(document.getElementById('settingMin').value) || 0,
+                max: parseFloat(document.getElementById('settingMax').value) || 100
+            };
+
+            // 2. 更新状态
+            channelConfigs[currentEditingIndex] = newConfig;
+
+            // 3. 立即应用到 UI 和 图表
+            const chart = charts[currentEditingIndex];
+            if (chart) {
+                // 更新标题文字
+                document.getElementById(`chart-title-text-${currentEditingIndex}`).innerText = newConfig.label;
+                
+                // 更新 Chart.js 配置
+                chart.options.scales.y.title.text = newConfig.label;
+                chart.data.datasets[0].label = newConfig.label;
+                
+                chart.options.scales.y.min = newConfig.auto ? undefined : newConfig.min;
+                chart.options.scales.y.max = newConfig.auto ? undefined : newConfig.max;
+                
+                chart.update();
+            }
+
+            closeSettings();
+        }
+
+        // --- 4. 核心数据处理 ---
+        function parseData(str) {
+            dataBuffer += str;
+            if (dataBuffer.includes(';')) {
+                const groups = dataBuffer.split(';');
+                dataBuffer = groups.pop(); 
+
+                let hasNewData = false;
+
+                groups.forEach(groupStr => {
+                    if (!groupStr.trim()) return;
+                    const values = groupStr.split(',').map(v => parseFloat(v));
+                    if (values.some(isNaN)) return;
+
+                    totalDataCount++;
+                    allDataHistory.push({ id: totalDataCount, values: values });
+
+                    charts.forEach((chart, index) => {
+                        if (index < values.length) {
+                            chart.data.labels.push(totalDataCount);
+                            chart.data.datasets[0].data.push(values[index]);
+                        }
+                    });
+                    hasNewData = true;
+                });
+
+                if (hasNewData) {
+                    updateChartsView();
+                    updateUIStats();
+                }
+            }
+        }
+
+        // --- 5. 视图更新逻辑 ---
+        function updateChartsView() {
+            if (!isPaused) {
+                charts.forEach(chart => {
+                    if (totalDataCount > VISIBLE_POINTS) {
+                        chart.options.scales.x.min = totalDataCount - VISIBLE_POINTS;
+                        chart.options.scales.x.max = totalDataCount;
+                    }
+                    chart.update('none'); 
+                });
+            }
+        }
+
+        function updateUIStats() {
+            document.getElementById('dataCount').textContent = `Total: ${totalDataCount}`;
+            const exportBtn = document.getElementById('exportBtn');
+            if (allDataHistory.length > 0 && exportBtn.disabled) {
+                exportBtn.disabled = false;
+                exportBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        }
+
+        // --- 6. 蓝牙连接 ---
+        async function connectBluetooth() {
+            try {
+                addLog("正在扫描...");
+                bluetoothDevice = await navigator.bluetooth.requestDevice({
+                    acceptAllDevices: true,
+                    optionalServices: [TARGET_SERVICE_UUID] 
+                });
+
+                bluetoothDevice.addEventListener('gattserverdisconnected', onDisconnected);
+                const server = await bluetoothDevice.gatt.connect();
+                addLog("已连接 GATT");
+                
+                const service = await server.getPrimaryService(TARGET_SERVICE_UUID);
+                const characteristics = await service.getCharacteristics();
+                dataCharacteristic = characteristics.find(c => c.properties.notify);
+                
+                if (!dataCharacteristic) throw new Error("未找到Notify特征值");
+                
+                await dataCharacteristic.startNotifications();
+                dataCharacteristic.addEventListener('characteristicvaluechanged', (e) => {
+                     parseData(new TextDecoder('utf-8').decode(e.target.value));
+                });
+
+                updateConnectionStatus(true);
+
+            } catch (error) {
+                addLog(`错误: ${error.message}`);
+                updateConnectionStatus(false);
+            }
+        }
+
+        function onDisconnected() {
+            addLog("连接断开");
+            updateConnectionStatus(false);
+        }
+
+        function updateConnectionStatus(connected) {
+            const statusDot = document.getElementById('statusDot');
+            const statusText = document.getElementById('statusText');
+            const connectBtn = document.getElementById('connectBtn');
+            const disconnectBtn = document.getElementById('disconnectBtn');
+            const simulateBtn = document.getElementById('simulateBtn');
+            const channelSelect = document.getElementById('channelSelect');
+
+            if (connected) {
+                statusDot.classList.replace('bg-gray-300', 'bg-emerald-400');
+                statusText.textContent = "已连接";
+                statusText.classList.add('text-emerald-600');
+                connectBtn.classList.add('hidden');
+                disconnectBtn.classList.remove('hidden');
+                simulateBtn.classList.add('hidden');
+                channelSelect.disabled = true;
+            } else {
+                statusDot.classList.replace('bg-emerald-400', 'bg-gray-300');
+                statusText.textContent = "未连接";
+                statusText.classList.remove('text-emerald-600');
+                connectBtn.classList.remove('hidden');
+                disconnectBtn.classList.add('hidden');
+                simulateBtn.classList.remove('hidden');
+                channelSelect.disabled = false;
+            }
+        }
+
+        // --- 7. 辅助功能 ---
+        function toggleSimulation() {
+            if (isSimulating) {
+                clearInterval(simulationInterval);
+                isSimulating = false;
+                document.getElementById('simulateBtn').textContent = "模拟演示";
+                document.getElementById('simulateBtn').classList.remove('bg-indigo-100', 'text-indigo-800');
+            } else {
+                isSimulating = true;
+                document.getElementById('simulateBtn').textContent = "停止模拟";
+                document.getElementById('simulateBtn').classList.add('bg-indigo-100', 'text-indigo-800');
+                simulationInterval = setInterval(() => {
+                    let vals = [];
+                    for(let i=0; i<channelsCount; i++) {
+                        const val = 10 + (i*5) + Math.sin(totalDataCount * 0.2) * 10 + Math.random()*2;
+                        vals.push(val.toFixed(2));
+                    }
+                    parseData(vals.join(',') + ';');
+                }, 100); 
+            }
+        }
+
+        function exportCSV() {
+            if (allDataHistory.length === 0) return;
+            // 导出表头使用自定义名称
+            let header = ["Count"];
+            for(let i=0; i<channelsCount; i++) {
+                header.push(channelConfigs[i] ? channelConfigs[i].label : `Channel ${i+1}`);
+            }
+            let csv = header.join(",") + "\r\n";
+            
+            allDataHistory.forEach(r => csv += `${r.id},${r.values.join(",")}\r\n`);
+            const link = document.createElement("a");
+            link.href = encodeURI("data:text/csv;charset=utf-8," + csv);
+            link.download = `Data_${new Date().getTime()}.csv`;
+            link.click();
+        }
+
+        function addLog(msg) {
+            const logs = document.getElementById('logs');
+            logs.innerHTML = `<div>[${new Date().toLocaleTimeString().split(' ')[0]}] ${msg}</div>` + logs.innerHTML;
+        }
+
+        // --- 8. 事件绑定 ---
+        document.getElementById('connectBtn').onclick = connectBluetooth;
+        document.getElementById('disconnectBtn').onclick = () => bluetoothDevice?.gatt?.disconnect();
+        document.getElementById('simulateBtn').onclick = toggleSimulation;
+        document.getElementById('exportBtn').onclick = exportCSV;
+        document.getElementById('channelSelect').onchange = (e) => { channelsCount = parseInt(e.target.value); initCharts(); };
+        document.getElementById('clearBtn').onclick = () => {
+            allDataHistory = [];
+            totalDataCount = 0;
+            charts.forEach(c => { c.data.labels=[]; c.data.datasets[0].data=[]; c.update(); });
+            updateUIStats();
+        };
+
+        document.getElementById('pauseBtn').onclick = function() {
+            isPaused = !isPaused;
+            document.getElementById('iconPause').classList.toggle('hidden');
+            document.getElementById('iconPlay').classList.toggle('hidden');
+            const txt = document.getElementById('pauseText');
+            
+            if(isPaused) {
+                this.classList.add('bg-amber-100', 'text-amber-800', 'border-amber-200');
+                this.classList.remove('bg-white', 'text-slate-700');
+                txt.textContent = "已暂停 (可拖动回看)";
+                addLog("已暂停更新，现在可以左右拖动图表查看历史。");
+            } else {
+                this.classList.remove('bg-amber-100', 'text-amber-800', 'border-amber-200');
+                this.classList.add('bg-white', 'text-slate-700');
+                txt.textContent = "暂停 (查看历史)";
+                addLog("恢复实时更新。");
+                updateChartsView();
+            }
+        };
+
+        initCharts();
+        addLog("系统就绪 Pro+");
+
+    </script>
+</body>
+</html>
